@@ -1,0 +1,4 @@
+.\venv\Scripts\Activate.ps1
+$env:USE_SQLITE="true"
+$env:PORT="5050"
+python run.py
