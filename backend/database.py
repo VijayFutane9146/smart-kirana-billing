@@ -1,3 +1,4 @@
+import certifi
 import os
 import re
 import sqlite3
@@ -20,6 +21,7 @@ def test_mysql_connection():
             user=Config.MYSQL_USER,
             password=Config.MYSQL_PASSWORD,
             connect_timeout=2
+             ssl={"ca": certifi.where()}
         )
         # Create database if not exists
         with conn.cursor() as cursor:
@@ -42,8 +44,9 @@ def get_connection():
                 password=Config.MYSQL_PASSWORD,
                 database=Config.MYSQL_DB,
                 cursorclass=pymysql.cursors.DictCursor,
-                autocommit=False
-            )
+                autocommit=False,
+                ssl={"ca": certifi.where()}
+        )
         except Exception as e:
             print(f"[Database Error] MySQL failed during connection ({e}). Falling back to SQLite.")
             DB_ENGINE = 'sqlite'
