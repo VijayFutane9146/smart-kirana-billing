@@ -114,7 +114,7 @@ def get_charts(current_user):
                 WHERE created_at >= datetime('now', '-7 days')
                 AND payment_status = 'completed'
                 GROUP BY date(created_at)
-                ORDER BY date(created_at) ASC;
+                ORDER BY sale_date ASC;
             """)
         else:
             db.execute("""
@@ -126,7 +126,7 @@ def get_charts(current_user):
                 WHERE created_at >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
                 AND payment_status = 'completed'
                 GROUP BY DATE_FORMAT(created_at, '%%Y-%%m-%%d')
-                ORDER BY DATE(created_at) ASC;
+                ORDER BY sale_date ASC;
             """)
 
         daily_sales = db.fetchall()
