@@ -54,9 +54,7 @@ def get_sales_report(current_user):
             elif period == 'custom' and start_date and end_date:
                 date_condition = "date(b.created_at) BETWEEN %s AND %s"
 
-        # --------------------------------
         # 1. Summary KPIs
-        # --------------------------------
         summary_query = f"""
             SELECT
                 COUNT(b.id) AS total_bills,
@@ -73,9 +71,7 @@ def get_sales_report(current_user):
         db.execute(summary_query, params)
         summary = db.fetchone() or {}
 
-        # --------------------------------
         # 2. Estimated Gross Profit
-        # --------------------------------
         profit_query = f"""
             SELECT
                 COALESCE(
@@ -96,9 +92,7 @@ def get_sales_report(current_user):
 
         estimated_profit = profit_data.get('estimated_profit', 0.0)
 
-        # --------------------------------
         # 3. Payment Mode Breakdown
-        # --------------------------------
         pay_query = f"""
             SELECT
                 b.payment_method,
@@ -113,9 +107,7 @@ def get_sales_report(current_user):
         db.execute(pay_query, params)
         payment_modes = db.fetchall()
 
-        # --------------------------------
         # 4. Top 10 Selling Products
-        # --------------------------------
         top_prod_query = f"""
             SELECT
                 bi.product_name,
@@ -134,9 +126,7 @@ def get_sales_report(current_user):
         db.execute(top_prod_query, params)
         top_products = db.fetchall()
 
-        # --------------------------------
         # 5. Daily Revenue Timeline
-        # --------------------------------
         if db.engine == 'sqlite':
             time_query = f"""
                 SELECT
@@ -159,16 +149,14 @@ def get_sales_report(current_user):
                 FROM bills b
                 WHERE {date_condition}
                 AND b.payment_status = 'completed'
-                GROUP BY DATE(b.created_at)
+                GROUP BY DATE_FORMAT(b.created_at, '%%Y-%%m-%%d')
                 ORDER BY sale_date ASC
             """
 
         db.execute(time_query, params)
         timeline = db.fetchall()
 
-    # --------------------------------
     # 6. JSON Response
-    # --------------------------------
     return jsonify({
         'success': True,
         'period': period,
@@ -189,9 +177,7 @@ def get_sales_report(current_user):
     })
 
 
-# --------------------------------
 # CSV EXPORT
-# --------------------------------
 @report_bp.route('/export-csv', methods=['GET'])
 @token_required()
 def export_csv(current_user):
