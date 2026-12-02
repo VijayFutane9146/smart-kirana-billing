@@ -20,7 +20,7 @@ def test_mysql_connection():
             port=Config.MYSQL_PORT,
             user=Config.MYSQL_USER,
             password=Config.MYSQL_PASSWORD,
-            connect_timeout=2
+            connect_timeout=2,
              ssl={"ca": certifi.where()}
         )
         # Create database if not exists
@@ -164,7 +164,8 @@ def create_schema_and_seed():
             user=Config.MYSQL_USER,
             password=Config.MYSQL_PASSWORD,
             database=Config.MYSQL_DB,
-            client_flag=pymysql.constants.CLIENT.MULTI_STATEMENTS
+            client_flag=pymysql.constants.CLIENT.MULTI_STATEMENTS,
+            ssl={"ca": certifi.where()}
         )
         try:
             with conn.cursor() as cur:
