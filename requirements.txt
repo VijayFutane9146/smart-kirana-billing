@@ -7,3 +7,4 @@ Werkzeug>=3.0.0
 python-dotenv>=1.0.0
 gunicorn
 certifi
+DBUtils>=3.1.0

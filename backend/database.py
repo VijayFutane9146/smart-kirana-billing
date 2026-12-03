@@ -6,12 +6,19 @@ import sqlite3
 import pymysql
 import pymysql.cursors
 import time
+import threading
 
+from dbutils.pooled_db import PooledDB
 from contextlib import contextmanager
 from backend.config import Config
 
+
 # Global variable to track active DB engine: 'mysql' or 'sqlite'
 DB_ENGINE = 'sqlite'
+
+# Shared MySQL/TiDB connection pool
+_MYSQL_POOL = None
+_MYSQL_POOL_LOCK = threading.Lock()
 
 
 def test_mysql_connection():
@@ -25,7 +32,7 @@ def test_mysql_connection():
             port=Config.MYSQL_PORT,
             user=Config.MYSQL_USER,
             password=Config.MYSQL_PASSWORD,
-            connect_timeout=2,
+            connect_timeout=10,
             ssl={"ca": certifi.where()}
         )
 
@@ -46,39 +53,70 @@ def test_mysql_connection():
         return False
 
 
+def get_mysql_pool():
+    """Create the MySQL pool once and reuse its connections."""
+    global _MYSQL_POOL
+
+    if _MYSQL_POOL is None:
+        with _MYSQL_POOL_LOCK:
+
+            # Check again after acquiring the lock
+            if _MYSQL_POOL is None:
+
+                print("[Database] Creating MySQL connection pool...")
+
+                _MYSQL_POOL = PooledDB(
+                    creator=pymysql,
+                    maxconnections=5,
+                    mincached=1,
+                    maxcached=3,
+                    blocking=True,
+                    ping=1,
+                    host=Config.MYSQL_HOST,
+                    port=Config.MYSQL_PORT,
+                    user=Config.MYSQL_USER,
+                    password=Config.MYSQL_PASSWORD,
+                    database=Config.MYSQL_DB,
+                    cursorclass=pymysql.cursors.DictCursor,
+                    autocommit=False,
+                    connect_timeout=10,
+                    ssl={"ca": certifi.where()}
+                )
+
+                print("[Database] MySQL connection pool ready.")
+
+    return _MYSQL_POOL
+
+
 def get_connection():
-    """Returns a raw connection object based on active DB_ENGINE."""
-    global DB_ENGINE
+    """Returns a pooled MySQL connection or SQLite connection."""
 
     if DB_ENGINE == 'mysql':
+
         try:
             start_time = time.perf_counter()
 
-            conn = pymysql.connect(
-                host=Config.MYSQL_HOST,
-                port=Config.MYSQL_PORT,
-                user=Config.MYSQL_USER,
-                password=Config.MYSQL_PASSWORD,
-                database=Config.MYSQL_DB,
-                cursorclass=pymysql.cursors.DictCursor,
-                autocommit=False,
-                ssl={"ca": certifi.where()}
-            )
+            conn = get_mysql_pool().connection()
 
             elapsed = time.perf_counter() - start_time
 
             print(
-                f"[DB TIMING] MySQL connection: {elapsed:.2f} seconds"
+                f"[DB TIMING] MySQL pool checkout: {elapsed:.3f} seconds"
             )
 
             return conn
 
         except Exception as e:
+            # Do not silently switch to SQLite in production.
+            # This prevents application data from being split
+            # between TiDB and a local SQLite database.
             print(
-                f"[Database Error] MySQL failed during connection ({e}). "
-                "Falling back to SQLite."
+                f"[Database Error] MySQL pool connection failed: {e}"
             )
-            DB_ENGINE = 'sqlite'
+            raise RuntimeError(
+                "MySQL/TiDB connection failed. "
+                "Request stopped to protect database consistency."
+            ) from e
 
     # SQLite connection
     conn = sqlite3.connect(
@@ -184,10 +222,13 @@ def get_db():
     print(f"[DEBUG] Active DB Engine: {DB_ENGINE}")
     print(f"[DEBUG] Database connection type: {type(conn).__name__}")
 
-    db_wrapper = DBWrapper(conn, DB_ENGINE)
+    db_wrapper = None
 
     try:
+        db_wrapper = DBWrapper(conn, DB_ENGINE)
+
         yield db_wrapper
+
         conn.commit()
 
     except Exception:
@@ -195,7 +236,11 @@ def get_db():
         raise
 
     finally:
-        db_wrapper.close()
+        if db_wrapper is not None:
+            db_wrapper.close()
+
+        # For DBUtils pooled connections, close() returns the
+        # connection to the pool instead of physically closing it.
         conn.close()
 
 
@@ -205,6 +250,7 @@ def init_db():
 
     if test_mysql_connection():
         DB_ENGINE = 'mysql'
+
         print(
             f"[Database] Active Engine: MySQL "
             f"(`{Config.MYSQL_DB}` on "
@@ -213,6 +259,7 @@ def init_db():
 
     else:
         DB_ENGINE = 'sqlite'
+
         print(
             f"[Database] Active Engine: SQLite "
             f"(Local file at: {Config.SQLITE_DB_PATH})"
@@ -233,7 +280,10 @@ def init_db():
             exists = db.fetchone()
 
     if not exists:
-        print("[Database] Initializing tables and seeding initial data...")
+        print("[Database] Initializing tables and seed data...")
+
+        # Do not run seed scripts against an existing production database.
+        # Only initialize if the products table does not exist.
         create_schema_and_seed()
 
     else:
@@ -270,6 +320,7 @@ def create_schema_and_seed():
                         cur.execute(f.read())
 
             conn.commit()
+
             print(
                 "[Database] MySQL schema and seed data loaded successfully."
             )
