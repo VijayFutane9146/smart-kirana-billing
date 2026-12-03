@@ -5,6 +5,8 @@ import re
 import sqlite3
 import pymysql
 import pymysql.cursors
+import time
+
 from contextlib import contextmanager
 from backend.config import Config
 
@@ -50,7 +52,9 @@ def get_connection():
 
     if DB_ENGINE == 'mysql':
         try:
-            return pymysql.connect(
+            start_time = time.perf_counter()
+
+            conn = pymysql.connect(
                 host=Config.MYSQL_HOST,
                 port=Config.MYSQL_PORT,
                 user=Config.MYSQL_USER,
@@ -60,6 +64,14 @@ def get_connection():
                 autocommit=False,
                 ssl={"ca": certifi.where()}
             )
+
+            elapsed = time.perf_counter() - start_time
+
+            print(
+                f"[DB TIMING] MySQL connection: {elapsed:.2f} seconds"
+            )
+
+            return conn
 
         except Exception as e:
             print(
@@ -169,7 +181,6 @@ def get_db():
 
     conn = get_connection()
 
-    # DEBUG: Check which database is being used
     print(f"[DEBUG] Active DB Engine: {DB_ENGINE}")
     print(f"[DEBUG] Database connection type: {type(conn).__name__}")
 
